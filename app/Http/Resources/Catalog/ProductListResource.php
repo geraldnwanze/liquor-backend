@@ -14,8 +14,12 @@ class ProductListResource extends JsonResource
     public function toArray(Request $request): array
     {
         $variants = $this->variants->where('is_active', true);
-        $cheapest = $variants->sortBy(fn ($v) => $v->effectivePriceKobo())->first();
+        // Cards speak about bottles; cases are chosen on the product page. A product sold only by the case shows those.
+        $bottles = $variants->reject->isPack();
+        $shown = $bottles->isEmpty() ? $variants : $bottles;
+        $cheapest = $shown->sortBy(fn ($v) => $v->effectivePriceKobo())->first();
         $inStock = $variants->contains(fn ($v) => $v->available() > 0);
+        $single = $shown->count() === 1 ? $shown->first() : null;
 
         return [
             'slug' => $this->slug,
@@ -25,7 +29,9 @@ class ProductListResource extends JsonResource
             'image' => $this->images->first()?->only(['url', 'alt']),
             'status' => $this->status->value,
             'in_stock' => $inStock,
-            'variant_count' => $variants->count(),
+            'variant_count' => $shown->count(),
+            // Set only when there is exactly one size to buy and some is available, so a card can offer one-tap add to cart.
+            'quick_add_variant_id' => $single && $single->available() > 0 ? $single->id : null,
             'is_demo' => $this->is_demo,
             'rating' => $this->rating_count ? ['average' => round((float) $this->rating_avg, 1), 'count' => (int) $this->rating_count] : null,
             'price_from' => $cheapest ? $this->price($cheapest->effectivePriceKobo()) : null,

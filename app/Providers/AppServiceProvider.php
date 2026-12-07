@@ -102,6 +102,10 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('newsletter:'.$request->ip()),
             Limit::perMinute(300)->by('newsletter:all'),
         ]);
+        RateLimiter::for('enquiries', fn (Request $request) => [
+            Limit::perMinute(3)->by('enquiries:'.$request->ip()),
+            Limit::perMinute(60)->by('enquiries:all'),
+        ]);
         RateLimiter::for('reviews', fn (Request $request) => Limit::perMinute(5)->by('reviews:'.$request->user('sanctum')?->getAuthIdentifier()));
         RateLimiter::for('password-reset', fn (Request $request) => [
             Limit::perMinute(5)->by(mb_strtolower((string) $request->input('email')).'|'.$request->ip()),

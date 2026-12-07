@@ -54,6 +54,13 @@ class VariantController extends Controller
             ], 409);
         }
 
+        if ($variant->packs()->exists()) {
+            return response()->json([
+                'message' => 'Cases are sold from this variant. Delete those cases first, or deactivate this variant.',
+                'code' => 'variant_has_cases',
+            ], 409);
+        }
+
         $this->audit->record('variant.deleted', $variant, ['sku' => $variant->sku]);
         $variant->delete();
 

@@ -26,6 +26,18 @@ class ProductVariantFactory extends Factory
         ];
     }
 
+    /** A case of $units of the given bottle variant: its own price, no stock of its own. */
+    public function packOf(ProductVariant $bottle, int $units = 6): static
+    {
+        return $this->state([
+            'product_id' => $bottle->product_id,
+            'pack_of_variant_id' => $bottle->id,
+            'units_per_pack' => $units,
+            'name' => "Case of {$units}",
+            'on_hand' => 0,
+        ]);
+    }
+
     public function outOfStock(): static
     {
         return $this->state(['on_hand' => 0]);

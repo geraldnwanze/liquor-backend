@@ -5,6 +5,7 @@ namespace App\Services\Inventory;
 use App\Enums\StockReason;
 use App\Models\InventoryMovement;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\ProductVariant;
 use Illuminate\Support\Collection;
 
@@ -17,28 +18,54 @@ class StockReservations
 {
     /**
      * @param  list<string>  $variantIds
-     * @return Collection<int, ProductVariant> locked variants (with product) keyed by id
+     * @return Collection<string, ProductVariant> locked variants (with product) keyed by id, including the bottle behind
+     *                                            any case asked for
      */
     public function lock(array $variantIds): Collection
     {
-        $ids = array_values(array_unique($variantIds));
+        // Which bottle a case belongs to never changes after it is created, so it is safe to read before locking.
+        $bottleIds = ProductVariant::query()->whereIn('id', $variantIds)->whereNotNull('pack_of_variant_id')->pluck('pack_of_variant_id')->all();
+        $ids = array_values(array_unique([...$variantIds, ...$bottleIds]));
         sort($ids);
 
-        return ProductVariant::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->with('product')->get()->keyBy('id');
+        $locked = ProductVariant::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->with('product')->get()->keyBy('id');
+        // So a case's availability is read from the locked bottle row, not a second, unlocked query.
+        $locked->filter->isPack()->each(fn (ProductVariant $pack) => $pack->setRelation('packOf', $locked->get($pack->pack_of_variant_id)));
+
+        return $locked;
     }
 
     /**
-     * @param  Collection<int, ProductVariant>  $locked
+     * Bottles needed from each stock row, so loose bottles and cases of the same drink are counted together.
+     *
+     * @param  Collection<string, ProductVariant>  $variants  keyed by id
+     * @param  array<string, int>  $quantities  variant id => quantity
+     * @return array<string, int> stock variant id => bottles
+     */
+    public function demand(Collection $variants, array $quantities): array
+    {
+        $demand = [];
+        foreach ($quantities as $id => $quantity) {
+            if ($variant = $variants->get($id)) {
+                $demand[$variant->stockVariantId()] = ($demand[$variant->stockVariantId()] ?? 0) + $quantity * $variant->packSize();
+            }
+        }
+
+        return $demand;
+    }
+
+    /**
+     * @param  Collection<string, ProductVariant>  $locked
      * @param  array<string, int>  $quantities  variant id => quantity
      */
     public function hold(Collection $locked, array $quantities): void
     {
-        foreach ($quantities as $id => $quantity) {
-            $variant = $locked[$id];
-            if ($variant->available() < $quantity) {
-                throw new InsufficientStockException("Not enough stock for {$variant->sku}.");
+        foreach ($this->demand($locked, $quantities) as $id => $bottles) {
+            $stock = $locked->get($id);
+            if (! $stock || $stock->on_hand - $stock->reserved < $bottles) {
+                throw new InsufficientStockException('Not enough stock'.($stock ? " for {$stock->sku}" : '').'.');
             }
-            $variant->forceFill(['reserved' => $variant->reserved + $quantity])->save();
+            $stock->forceFill(['reserved' => $stock->reserved + $bottles])->save();
         }
     }
 
@@ -93,10 +120,10 @@ class StockReservations
      */
     public function sellDirectly(Order $order): bool
     {
-        $quantities = $this->quantities($order);
-        if (count($quantities) !== $order->items->count()) {
+        if ($order->items->contains(fn (OrderItem $item) => $item->stockVariantId() === null)) {
             return false; // a variant was deleted since the order was placed
         }
+        $quantities = $this->quantities($order);
 
         $locked = $this->lock(array_keys($quantities));
         foreach ($quantities as $id => $quantity) {
@@ -120,13 +147,13 @@ class StockReservations
         return true;
     }
 
-    /** @return array<string, int> variant id => quantity (variants deleted since the order are skipped) */
+    /** @return array<string, int> stock variant id => bottles (variants deleted since the order are skipped) */
     private function quantities(Order $order): array
     {
         $out = [];
         foreach ($order->items as $item) {
-            if ($item->product_variant_id !== null) {
-                $out[$item->product_variant_id] = ($out[$item->product_variant_id] ?? 0) + $item->quantity;
+            if (($id = $item->stockVariantId()) !== null) {
+                $out[$id] = ($out[$id] ?? 0) + $item->quantity * $item->packSize();
             }
         }
 

@@ -14,7 +14,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'phone', 'date_of_birth', 'password'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_last_step'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -33,6 +33,9 @@ class User extends Authenticatable
             'suspended_at' => 'datetime',
             'anonymized_at' => 'datetime',
             'password' => 'hashed',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'array',
+            'two_factor_confirmed_at' => 'datetime',
         ];
     }
 
@@ -87,6 +90,18 @@ class User extends Authenticatable
     public function hasRole(string $slug): bool
     {
         return $this->roles->contains('slug', $slug);
+    }
+
+    /** Whether signing in also needs a code from an authenticator app. */
+    public function hasTwoFactor(): bool
+    {
+        return $this->two_factor_confirmed_at !== null;
+    }
+
+    /** Staff who must set up two-step sign-in before the admin will do anything else for them. */
+    public function needsTwoFactorSetup(): bool
+    {
+        return config('auth.staff_two_factor_required') && ! $this->hasTwoFactor() && $this->isStaff();
     }
 
     public function isStaff(): bool

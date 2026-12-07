@@ -9,6 +9,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Notifications\StaffInvitationNotification;
 use App\Services\Administration\AuditLogger;
+use App\Services\Administration\TwoFactorAuthentication;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -123,6 +124,19 @@ class StaffController extends Controller
         return response()->json(['message' => 'Invitation sent.']);
     }
 
+    /** For someone who has lost both their phone and their recovery codes. */
+    public function resetTwoFactor(Request $request, TwoFactorAuthentication $twoFactor, string $staff): JsonResponse
+    {
+        $user = $this->find($staff);
+        $this->refuseSelf($request, $user, 'reset your own two-step sign-in here');
+
+        $twoFactor->disable($user);
+        $user->tokens()->delete();
+        $this->audit->record('staff.two_factor_reset', $user);
+
+        return response()->json(['data' => $this->present($user->load('roles:id,slug,name'))]);
+    }
+
     private function invite(User $user, User $by): void
     {
         $user->loadMissing('roles:id,slug,name');
@@ -158,6 +172,7 @@ class StaffController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'is_active' => (bool) $user->is_active,
+            'two_factor_enabled' => $user->hasTwoFactor(),
             'roles' => $user->roles->map(fn (Role $r) => ['slug' => $r->slug, 'name' => $r->name])->values(),
             'created_at' => $user->created_at?->toIso8601String(),
         ];

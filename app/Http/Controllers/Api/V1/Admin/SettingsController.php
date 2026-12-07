@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 
 class SettingsController extends Controller
 {
-    private const BUSINESS = ['name', 'address', 'phone', 'email', 'registration_number', 'receipt_footer'];
+    private const BUSINESS = ['name', 'address', 'phone', 'whatsapp', 'email', 'registration_number', 'receipt_footer'];
 
     public function __construct(private SettingsRepository $settings, private CommerceSettings $commerce, private AuditLogger $audit, private BusinessLogo $logo) {}
 

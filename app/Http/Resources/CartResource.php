@@ -35,7 +35,7 @@ class CartResource extends JsonResource
                     'name' => $line->product->name,
                     'image' => $line->product->images->first()?->only(['url', 'alt']),
                 ],
-                'variant' => $line->variant->only(['sku', 'name', 'volume_ml']),
+                'variant' => [...$line->variant->only(['sku', 'name', 'volume_ml']), 'units_per_pack' => $line->variant->packSize()],
             ], $snapshot->lines),
             'item_count' => $snapshot->itemCount,
             'subtotal' => Money::toArray($snapshot->subtotalKobo),
@@ -75,6 +75,7 @@ class CartResource extends JsonResource
 
         return [
             'zone' => $zone->name,
+            'carrier' => $zone->carrier?->label(),
             'fee' => Money::toArray($snapshot->effectiveDeliveryFeeKobo() ?? $zone->fee_kobo),
             'fee_waived' => ($snapshot->discount?->deliveryWaivedKobo ?? 0) > 0 ? Money::toArray($snapshot->discount->deliveryWaivedKobo) : null,
             'free_threshold' => $zone->free_threshold_kobo === null ? null : Money::toArray($zone->free_threshold_kobo),

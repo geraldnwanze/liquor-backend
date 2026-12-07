@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\DeliveryCarrier;
 use App\Enums\OrderFulfilment;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'reference', 'user_id', 'cart_id', 'idempotency_key', 'request_hash', 'status', 'payment_status', 'currency',
     'subtotal_kobo', 'discount_kobo', 'discount_code', 'delivery_fee_kobo', 'total_kobo', 'customer_name', 'email', 'phone',
-    'delivery_zone_id', 'delivery_zone_name', 'delivery_state', 'delivery_city', 'delivery_address',
+    'delivery_zone_id', 'delivery_zone_name', 'delivery_carrier', 'delivery_state', 'delivery_city', 'delivery_address',
     'delivery_instructions', 'age_confirmed_at', 'reservation_expires_at',
 ])]
 class Order extends Model
@@ -27,6 +28,7 @@ class Order extends Model
     {
         return [
             'status' => OrderStatus::class,
+            'delivery_carrier' => DeliveryCarrier::class,
             'payment_status' => PaymentStatus::class,
             'fulfilment_status' => OrderFulfilment::class,
             'age_confirmed_at' => 'datetime',

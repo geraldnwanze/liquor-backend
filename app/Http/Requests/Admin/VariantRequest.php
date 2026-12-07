@@ -27,8 +27,14 @@ class VariantRequest extends FormRequest
     {
         $required = $this->isMethod('post') ? 'required' : 'sometimes';
         $id = $this->route('variant')?->id;
+        $creating = $this->isMethod('post');
 
         return [
+            // What a case contains is fixed once it exists: changing it would strand stock and rewrite what carts hold.
+            'pack_of_variant_id' => $creating
+                ? ['nullable', 'uuid', Rule::exists('product_variants', 'id')->where('product_id', $this->route('product')->id)->whereNull('pack_of_variant_id')->whereNull('deleted_at')]
+                : ['prohibited'],
+            'units_per_pack' => $creating ? ['exclude_without:pack_of_variant_id', 'required', 'integer', 'min:2', 'max:1000'] : ['prohibited'],
             'sku' => [$required, 'string', 'max:64', Rule::unique('product_variants', 'sku')->ignore($id)],
             'barcode' => ['nullable', 'string', 'max:64'],
             'name' => [$required, 'string', 'max:80'],
@@ -39,7 +45,8 @@ class VariantRequest extends FormRequest
             'low_stock_threshold' => ['sometimes', 'integer', 'min:0', 'max:100000'],
             'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['sometimes', 'integer', 'min:0'],
-            'initial_stock' => [Rule::prohibitedIf(! $this->isMethod('post')), 'nullable', 'integer', 'min:0', 'max:1000000'],
+            // A case holds no stock of its own, so there is nothing to open it with.
+            'initial_stock' => [Rule::prohibitedIf(! $creating || $this->filled('pack_of_variant_id')), 'nullable', 'integer', 'min:0', 'max:1000000'],
         ];
     }
 
@@ -59,6 +66,7 @@ class VariantRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'pack_of_variant_id.exists' => 'Choose a single-bottle variant of this product.',
             'sku.unique' => 'That SKU is already used by another variant, or by a deleted one. Choose a different SKU.',
         ];
     }

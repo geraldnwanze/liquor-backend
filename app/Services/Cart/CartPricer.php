@@ -16,23 +16,27 @@ class CartPricer
 
     public function snapshot(Cart $cart, ?DeliveryZone $zone = null): CartSnapshot
     {
-        $items = $cart->items()->with(['variant.product.images' => fn ($q) => $q->limit(1)])->get();
+        $items = $cart->items()->with(['variant.packOf', 'variant.product.images' => fn ($q) => $q->limit(1)])->get();
         $maxPerLine = $this->settings->maxQuantityPerLine();
 
         $lines = [];
         $subtotal = 0;
         $count = 0;
 
+        // Bottles each stock row is asked for across the whole cart: a case and loose bottles draw on the same ones.
+        $demand = $items->groupBy(fn ($item) => $item->variant->stockVariantId())
+            ->map(fn ($shared) => $shared->sum(fn ($item) => $item->quantity * $item->variant->packSize()));
+
         foreach ($items as $item) {
             $variant = $item->variant;
             $product = $variant->product;
-            $available = $variant->available();
+            $available = $variant->availableAfter($demand[$variant->stockVariantId()] - $item->quantity * $variant->packSize());
             $unit = $variant->effectivePriceKobo();
 
             $issues = [];
             if (! $variant->isPurchasable()) {
                 $issues[] = 'unavailable';
-            } elseif ($available === 0) {
+            } elseif ($variant->available() === 0) {
                 $issues[] = 'out_of_stock';
             } elseif ($item->quantity > $available) {
                 $issues[] = 'insufficient_stock';

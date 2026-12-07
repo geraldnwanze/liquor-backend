@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Notifications\Concerns\RetriesWithDelay;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -13,7 +14,7 @@ use Illuminate\Notifications\Notification;
  */
 class StaffInvitationNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use Queueable, RetriesWithDelay;
 
     /** @param list<string> $roleNames */
     public function __construct(public string $token, public array $roleNames, public string $invitedBy) {}

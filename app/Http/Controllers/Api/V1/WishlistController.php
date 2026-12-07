@@ -15,7 +15,7 @@ class WishlistController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $products = Product::query()->published()->withRating()
-            ->with(['brand:id,name,slug', 'category:id,name,slug', 'images' => fn ($q) => $q->limit(1), 'variants'])
+            ->with(['brand:id,name,slug', 'category:id,name,slug', 'images' => fn ($q) => $q->limit(1), 'variants.packOf'])
             ->whereIn('id', WishlistItem::where('user_id', $request->user()->id)->select('product_id'))
             ->latest('id')->limit(100)->get();
 

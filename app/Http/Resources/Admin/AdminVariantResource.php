@@ -19,6 +19,8 @@ class AdminVariantResource extends JsonResource
             'barcode' => $this->barcode,
             'name' => $this->name,
             'volume_ml' => $this->volume_ml,
+            'pack_of_variant_id' => $this->pack_of_variant_id,
+            'units_per_pack' => $this->packSize(),
             'price_kobo' => $this->price_kobo,
             'sale_price_kobo' => $this->sale_price_kobo,
             'cost_price_kobo' => $this->when($request->user()?->hasPermission('catalog.view-cost'), $this->cost_price_kobo),

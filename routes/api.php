@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AccountDeletionController;
 use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BulkEnquiryController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CheckoutController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\Api\V1\PublicSettingsController;
 use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\V1\WishlistController;
 use App\Http\Middleware\EnsureAccountActive;
+use App\Http\Middleware\EnsureStaff;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -34,6 +36,7 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::get('products', [ProductController::class, 'index']);
+    Route::get('products/facets', [ProductController::class, 'facets']);
     Route::get('products/best-sellers', [ProductController::class, 'bestSellers']);
     Route::get('products/{slug}/reviews', [ReviewController::class, 'index']);
     Route::get('products/{slug}', [ProductController::class, 'show']);
@@ -43,6 +46,8 @@ Route::prefix('v1')->group(function () {
     Route::post('newsletter', [NewsletterController::class, 'subscribe'])->middleware('throttle:newsletter');
     Route::post('newsletter/confirm', [NewsletterController::class, 'confirm'])->middleware('throttle:newsletter');
     Route::post('newsletter/unsubscribe', [NewsletterController::class, 'unsubscribe'])->middleware('throttle:newsletter');
+
+    Route::post('bulk-enquiries', [BulkEnquiryController::class, 'store'])->middleware('throttle:enquiries');
 
     Route::get('pages', [PageController::class, 'index']);
     Route::get('pages/{slug}', [PageController::class, 'show']);
@@ -97,6 +102,14 @@ Route::prefix('v1')->group(function () {
         Route::get('me/orders/{reference}', [OrderController::class, 'show']);
 
         Route::prefix('admin')->group(function () {
+            // Every staff member's own two-step sign-in.
+            Route::middleware(EnsureStaff::class)->group(function () {
+                Route::get('two-factor', [Admin\TwoFactorController::class, 'show']);
+                Route::post('two-factor', [Admin\TwoFactorController::class, 'store'])->middleware('throttle:auth');
+                Route::post('two-factor/confirm', [Admin\TwoFactorController::class, 'confirm'])->middleware('throttle:auth');
+                Route::delete('two-factor', [Admin\TwoFactorController::class, 'destroy'])->middleware('throttle:auth');
+            });
+
             Route::middleware('permission:catalog.manage')->group(function () {
                 Route::apiResource('products', Admin\ProductController::class)->names('admin.products');
                 Route::post('products/{product}/archive', [Admin\ProductController::class, 'archive']);
@@ -170,6 +183,7 @@ Route::prefix('v1')->group(function () {
                 Route::post('staff/{staff}/deactivate', [Admin\StaffController::class, 'deactivate'])->whereUuid('staff');
                 Route::post('staff/{staff}/reactivate', [Admin\StaffController::class, 'reactivate'])->whereUuid('staff');
                 Route::post('staff/{staff}/resend-invite', [Admin\StaffController::class, 'resendInvite'])->whereUuid('staff');
+                Route::delete('staff/{staff}/two-factor', [Admin\StaffController::class, 'resetTwoFactor'])->whereUuid('staff');
             });
 
             Route::middleware('permission:settings.manage')->group(function () {
@@ -177,6 +191,12 @@ Route::prefix('v1')->group(function () {
                 Route::put('settings', [Admin\SettingsController::class, 'update']);
                 Route::post('settings/logo', [Admin\SettingsController::class, 'uploadLogo']);
                 Route::delete('settings/logo', [Admin\SettingsController::class, 'removeLogo']);
+            });
+
+            // Whoever handles orders or customers can answer a request for a quote.
+            Route::middleware('permission:orders.manage,customers.manage')->group(function () {
+                Route::get('enquiries', [Admin\BulkEnquiryController::class, 'index']);
+                Route::patch('enquiries/{enquiry}', [Admin\BulkEnquiryController::class, 'update'])->whereUuid('enquiry');
             });
 
             Route::middleware('permission:customers.manage')->group(function () {

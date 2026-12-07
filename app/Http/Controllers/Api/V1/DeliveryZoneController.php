@@ -20,6 +20,7 @@ class DeliveryZoneController extends Controller
                 'state' => $z->state,
                 'city' => $z->city,
                 'fee' => Money::toArray($z->fee_kobo),
+                'carrier' => $z->carrier?->label(),
                 'free_threshold' => $z->free_threshold_kobo === null ? null : Money::toArray($z->free_threshold_kobo),
                 'estimate' => CartResource::estimate($z->estimated_days_min, $z->estimated_days_max),
                 'notes' => $z->notes,

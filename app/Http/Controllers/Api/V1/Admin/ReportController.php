@@ -128,15 +128,17 @@ class ReportController extends Controller
     public function stock(): JsonResponse
     {
         $active = ProductVariant::query()->where('is_active', true)->whereHas('product', fn ($q) => $q->where('status', 'active'));
-        $low = (clone $active)->with('product:id,name,slug')
+        // Cases hold no stock of their own: running low is a question about bottles only.
+        $stocked = (clone $active)->whereNull('pack_of_variant_id');
+        $low = (clone $stocked)->with('product:id,name,slug')
             ->whereRaw('(on_hand - reserved) <= low_stock_threshold')
             ->orderByRaw('(on_hand - reserved)')->orderBy('id')->limit(100)->get();
 
         return response()->json(['data' => [
             'counts' => [
                 'on_sale' => (clone $active)->count(),
-                'low' => (clone $active)->whereRaw('(on_hand - reserved) <= low_stock_threshold')->count(),
-                'out_of_stock' => (clone $active)->whereRaw('(on_hand - reserved) <= 0')->count(),
+                'low' => (clone $stocked)->whereRaw('(on_hand - reserved) <= low_stock_threshold')->count(),
+                'out_of_stock' => (clone $stocked)->whereRaw('(on_hand - reserved) <= 0')->count(),
             ],
             'variants' => $low->map(fn (ProductVariant $v) => [
                 'id' => $v->id, 'product_id' => $v->product_id, 'product' => $v->product->name, 'variant' => $v->name, 'sku' => $v->sku,

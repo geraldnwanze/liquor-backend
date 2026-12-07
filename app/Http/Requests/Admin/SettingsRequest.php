@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Support\NigerianPhone;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
@@ -12,7 +13,7 @@ use Illuminate\Validation\Validator;
  */
 class SettingsRequest extends FormRequest
 {
-    private const TEXT = ['name', 'address', 'phone', 'email', 'registration_number', 'receipt_footer'];
+    private const TEXT = ['name', 'address', 'phone', 'whatsapp', 'email', 'registration_number', 'receipt_footer'];
 
     public function authorize(): bool
     {
@@ -27,6 +28,10 @@ class SettingsRequest extends FormRequest
                 $business[$key] = trim(strip_tags($business[$key]));
             }
         }
+        // Stored as +234..., the form a wa.me link needs. Anything unreadable is left for the rule to reject.
+        if (isset($business['whatsapp']) && is_string($business['whatsapp']) && $business['whatsapp'] !== '') {
+            $business['whatsapp'] = NigerianPhone::normalize($business['whatsapp']) ?? $business['whatsapp'];
+        }
         $this->merge(['business' => $business]);
     }
 
@@ -38,6 +43,7 @@ class SettingsRequest extends FormRequest
             'business.name' => ['nullable', 'string', 'max:120'],
             'business.address' => ['nullable', 'string', 'max:300'],
             'business.phone' => ['nullable', 'string', 'max:40'],
+            'business.whatsapp' => ['nullable', 'string', 'regex:/^\+234[789]\d{9}$/'],
             'business.email' => ['nullable', 'email:rfc', 'max:190'],
             'business.registration_number' => ['nullable', 'string', 'max:60'],
             'business.receipt_footer' => ['nullable', 'string', 'max:300'],
@@ -47,6 +53,12 @@ class SettingsRequest extends FormRequest
             'commerce.max_quantity_per_line' => ['required', 'integer', 'between:1,99'],
             'commerce.max_units_per_order' => ['required', 'integer', 'between:1,500'],
         ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return ['business.whatsapp.regex' => 'Enter a Nigerian mobile number, for example 0803 123 4567.'];
     }
 
     public function after(): array

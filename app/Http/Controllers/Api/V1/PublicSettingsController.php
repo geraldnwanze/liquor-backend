@@ -16,7 +16,13 @@ class PublicSettingsController extends Controller
     {
         return response()->json(['data' => [
             'currency' => 'NGN',
-            'business' => ['name' => $store->get('business', 'name') ?: null, 'logo_url' => $logo->url()],
+            'business' => [
+                'name' => $store->get('business', 'name') ?: null,
+                'logo_url' => $logo->url(),
+                // Shown as the shop's call and WhatsApp buttons; null hides them.
+                'phone' => $store->get('business', 'phone') ?: null,
+                'whatsapp' => $store->get('business', 'whatsapp') ?: null,
+            ],
             'homepage' => $homepage->values(),
             'commerce' => [
                 'minimum_age' => $settings->minimumAge(),
