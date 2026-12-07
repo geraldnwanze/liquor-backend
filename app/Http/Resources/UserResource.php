@@ -19,6 +19,7 @@ class UserResource extends JsonResource
             'phone' => $this->phone,
             'is_staff' => $this->whenLoaded('roles', fn () => $this->roles->isNotEmpty()),
             'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('slug')),
+            'two_factor_setup_required' => $this->whenLoaded('roles', fn () => $this->needsTwoFactorSetup()),
             // For showing or hiding screens only. Every action is authorised again on the server.
             'permissions' => $this->whenLoaded('roles', fn () => $this->roles->isNotEmpty() ? $this->permissionSlugs() : []),
         ];

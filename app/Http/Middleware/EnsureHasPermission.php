@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Exceptions\CommerceException;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -14,6 +15,10 @@ class EnsureHasPermission
 
         if (! $user || ! $user->is_active) {
             abort(401, 'Unauthenticated.');
+        }
+
+        if ($user->needsTwoFactorSetup()) {
+            throw new CommerceException('two_factor_setup_required', 'Set up two-step sign-in to use the admin.', 403);
         }
 
         foreach ($permissions as $permission) {

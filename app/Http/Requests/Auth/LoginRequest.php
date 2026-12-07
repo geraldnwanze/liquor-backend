@@ -24,6 +24,8 @@ class LoginRequest extends FormRequest
         return [
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
+            // Staff with two-step sign-in only: an authenticator code or a recovery code.
+            'code' => ['nullable', 'string', 'max:32'],
         ];
     }
 }

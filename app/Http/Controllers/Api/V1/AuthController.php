@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exceptions\CommerceException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\Administration\AuditLogger;
+use App\Services\Administration\TwoFactorAuthentication;
 use App\Services\Cart\CartService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,7 +20,7 @@ class AuthController extends Controller
 {
     private const BAD_CREDENTIALS = 'These credentials do not match our records.';
 
-    public function __construct(private CartService $carts) {}
+    public function __construct(private CartService $carts, private TwoFactorAuthentication $twoFactor, private AuditLogger $audit) {}
 
     public function register(RegisterRequest $request): JsonResponse
     {
@@ -48,6 +51,8 @@ class AuthController extends Controller
     /**
      * Staff sign-in. Only accounts with a role succeed. Everyone else (customers included) gets exactly the same
      * answer as a wrong password, so this cannot be used to find out who works here.
+     *
+     * With two-step sign-in on, the right password alone is answered with `two_factor_required`.
      */
     public function staffLogin(LoginRequest $request): JsonResponse
     {
@@ -55,6 +60,15 @@ class AuthController extends Controller
 
         if (! $user->isStaff() || ! $user->is_active) {
             throw ValidationException::withMessages(['email' => [self::BAD_CREDENTIALS]]);
+        }
+
+        if ($user->hasTwoFactor()) {
+            if (! $request->filled('code')) {
+                throw new CommerceException('two_factor_required', 'Enter the code from your authenticator app.');
+            }
+            if ($this->twoFactor->verify($user, $request->string('code')->toString())) {
+                $this->audit->record('staff.recovery_code_used', $user);
+            }
         }
 
         return $this->tokenResponse($user);

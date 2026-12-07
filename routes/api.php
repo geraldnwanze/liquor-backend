@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\V1\PublicSettingsController;
 use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\V1\WishlistController;
 use App\Http\Middleware\EnsureAccountActive;
+use App\Http\Middleware\EnsureStaff;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -98,6 +99,14 @@ Route::prefix('v1')->group(function () {
         Route::get('me/orders/{reference}', [OrderController::class, 'show']);
 
         Route::prefix('admin')->group(function () {
+            // Every staff member's own two-step sign-in.
+            Route::middleware(EnsureStaff::class)->group(function () {
+                Route::get('two-factor', [Admin\TwoFactorController::class, 'show']);
+                Route::post('two-factor', [Admin\TwoFactorController::class, 'store'])->middleware('throttle:auth');
+                Route::post('two-factor/confirm', [Admin\TwoFactorController::class, 'confirm'])->middleware('throttle:auth');
+                Route::delete('two-factor', [Admin\TwoFactorController::class, 'destroy'])->middleware('throttle:auth');
+            });
+
             Route::middleware('permission:catalog.manage')->group(function () {
                 Route::apiResource('products', Admin\ProductController::class)->names('admin.products');
                 Route::post('products/{product}/archive', [Admin\ProductController::class, 'archive']);
@@ -171,6 +180,7 @@ Route::prefix('v1')->group(function () {
                 Route::post('staff/{staff}/deactivate', [Admin\StaffController::class, 'deactivate'])->whereUuid('staff');
                 Route::post('staff/{staff}/reactivate', [Admin\StaffController::class, 'reactivate'])->whereUuid('staff');
                 Route::post('staff/{staff}/resend-invite', [Admin\StaffController::class, 'resendInvite'])->whereUuid('staff');
+                Route::delete('staff/{staff}/two-factor', [Admin\StaffController::class, 'resetTwoFactor'])->whereUuid('staff');
             });
 
             Route::middleware('permission:settings.manage')->group(function () {

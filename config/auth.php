@@ -114,4 +114,16 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Two-step sign-in for staff
+    |--------------------------------------------------------------------------
+    |
+    | While on, a staff member who has not set up two-step sign-in can sign in but can do nothing in the admin
+    | except set it up. Turn it off only for local development or an emergency.
+    |
+    */
+
+    'staff_two_factor_required' => (bool) env('STAFF_TWO_FACTOR_REQUIRED', true),
+
 ];
