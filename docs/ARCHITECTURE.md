@@ -1,7 +1,7 @@
 # Architecture & Roadmap
 
 ## Repositories
-- `liquor-backend` (Laravel 13, PHP 8.4): JSON API under `/api/v1`, Sanctum token auth, admin API under `/api/v1/admin`.
+- `liquor-backend` (Laravel 13, PHP 8.5): JSON API under `/api/v1`, Sanctum token auth, admin API under `/api/v1/admin`.
 - `liquor-frontend` (Next.js 16 App Router, TS strict, Tailwind 4): storefront + admin CMS UI. Independently deployable; talks to the API only.
 
 ## Backend layout
@@ -215,3 +215,6 @@ Customers ask from their account (`POST /me/deletion-request`, password required
 
 ## Reports at scale
 The sales report streams paid orders with `lazy(1000)` and folds them into running totals and per-period buckets, so memory stays flat as order counts grow.
+
+## Listing filters and facets
+`GET /products` also takes `brand` (one slug or several separated by commas) and `on_sale=1` (at least one active variant with a sale price below its regular price). `GET /products/facets?q=&category=` returns what a shopper can narrow by: categories (children counted into their parent), brands with product counts, and the price range in whole naira. Counts cover published products only and follow the search text; brand counts also follow the category being viewed. Product list rows carry `quick_add_variant_id`, set only when a product has exactly one active variant with stock, so a card can offer one-tap add to cart.

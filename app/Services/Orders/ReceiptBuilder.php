@@ -45,7 +45,7 @@ class ReceiptBuilder
             'customer' => ['name' => $order->customer_name, 'email' => $order->email, 'phone' => $order->phone],
             'delivery' => ['address' => $order->delivery_address, 'city' => $order->delivery_city, 'state' => $order->delivery_state],
             'items' => $order->items->map(fn ($i) => [
-                'description' => $i->product_name.' ('.$i->variant_name.')',
+                'description' => $i->product_name.' ('.$i->variant_name.($i->packSize() > 1 ? ", {$i->packSize()} bottles each" : '').')',
                 'sku' => $i->sku,
                 'quantity' => $i->quantity,
                 'unit_price' => Money::toArray($i->unit_price_kobo),

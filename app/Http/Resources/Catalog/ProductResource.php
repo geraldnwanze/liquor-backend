@@ -40,6 +40,9 @@ class ProductResource extends JsonResource
                 'sku' => $v->sku,
                 'name' => $v->name,
                 'volume_ml' => $v->volume_ml,
+                // More than 1 for a case; pack_of_variant_id names the bottle it holds.
+                'units_per_pack' => $v->packSize(),
+                'pack_of_variant_id' => $v->pack_of_variant_id,
                 'price' => $this->money($v->price_kobo),
                 'sale_price' => $v->effectivePriceKobo() < $v->price_kobo ? $this->money($v->effectivePriceKobo()) : null,
                 'in_stock' => $v->available() > 0,

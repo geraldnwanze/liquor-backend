@@ -21,6 +21,10 @@ class StockController extends Controller
     {
         $data = $request->validated();
 
+        if ($variant->isPack()) {
+            return response()->json(['message' => 'A case has no stock of its own. Adjust the stock of its bottle variant.', 'code' => 'variant_is_case'], 422);
+        }
+
         try {
             $movement = $this->stock->adjust(
                 $variant, (int) $data['delta'], StockReason::from($data['reason']), $request->user(), $data['note'] ?? null,
@@ -59,6 +63,7 @@ class StockController extends Controller
     {
         $variants = ProductVariant::query()->with('product:id,name,slug')
             ->where('is_active', true)
+            ->whereNull('pack_of_variant_id')
             ->whereRaw('(on_hand - reserved) <= low_stock_threshold')
             ->orderByRaw('(on_hand - reserved)')
             ->paginate(50);

@@ -34,6 +34,7 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::get('products', [ProductController::class, 'index']);
+    Route::get('products/facets', [ProductController::class, 'facets']);
     Route::get('products/best-sellers', [ProductController::class, 'bestSellers']);
     Route::get('products/{slug}/reviews', [ReviewController::class, 'index']);
     Route::get('products/{slug}', [ProductController::class, 'show']);

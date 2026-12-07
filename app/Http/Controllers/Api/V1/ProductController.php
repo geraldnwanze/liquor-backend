@@ -6,10 +6,13 @@ use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Catalog\ProductListResource;
 use App\Http\Resources\Catalog\ProductResource;
+use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +23,8 @@ class ProductController extends Controller
     {
         $validated = $request->validate([
             'category' => ['nullable', 'string', 'max:120'],
-            'brand' => ['nullable', 'string', 'max:120'],
+            'brand' => ['nullable', 'string', 'max:500'],
+            'on_sale' => ['nullable', 'boolean'],
             'q' => ['nullable', 'string', 'max:100'],
             'min_price' => ['nullable', 'integer', 'min:0'],
             'max_price' => ['nullable', 'integer', 'min:0'],
@@ -30,20 +34,28 @@ class ProductController extends Controller
         ]);
 
         $query = Product::query()->published()->withRating()
-            ->with(['brand:id,name,slug', 'category:id,name,slug', 'images' => fn ($q) => $q->limit(1), 'variants'])
+            ->with(['brand:id,name,slug', 'category:id,name,slug', 'images' => fn ($q) => $q->limit(1), 'variants.packOf'])
             ->when($validated['category'] ?? null, function ($q, string $slug) {
                 // A parent category includes its children.
                 $ids = Category::where('slug', $slug)->orWhereHas('parent', fn ($p) => $p->where('slug', $slug))->pluck('id');
                 $q->whereIn('category_id', $ids);
             })
-            ->when($validated['brand'] ?? null, fn ($q, string $slug) => $q->whereHas('brand', fn ($b) => $b->where('slug', $slug)))
+            // One brand slug, or several separated by commas.
+            ->when($validated['brand'] ?? null, fn ($q, string $slugs) => $q->whereHas('brand', fn ($b) => $b->whereIn('slug', array_slice(array_filter(explode(',', $slugs)), 0, 20))))
+            ->when($request->boolean('on_sale'), fn ($q) => $q->whereHas('variants', fn ($v) => $v->where('is_active', true)->whereNotNull('sale_price_kobo')->whereColumn('sale_price_kobo', '<', 'price_kobo')))
             ->when($validated['q'] ?? null, fn ($q, string $term) => $this->search($q, $term))
             ->when(isset($validated['min_price']) || isset($validated['max_price']), fn ($q) => $q->whereHas('variants', function ($v) use ($validated) {
-                $v->where('is_active', true)
+                $v->where('is_active', true)->whereNull('pack_of_variant_id')
                     ->when(isset($validated['min_price']), fn ($x) => $x->where('price_kobo', '>=', $validated['min_price'] * 100))
                     ->when(isset($validated['max_price']), fn ($x) => $x->where('price_kobo', '<=', $validated['max_price'] * 100));
             }))
-            ->when($request->boolean('in_stock'), fn ($q) => $q->whereHas('variants', fn ($v) => $v->where('is_active', true)->whereColumn('on_hand', '>', 'reserved')));
+            ->when($request->boolean('in_stock'), fn ($q) => $q->whereHas('variants', fn ($v) => $v->where('is_active', true)->where(fn ($stock) => $stock
+                ->whereColumn('on_hand', '>', 'reserved')
+                // A case is in stock when its bottle has enough for one, even if loose bottles are not on sale.
+                ->orWhereExists(fn ($bottle) => $bottle->from('product_variants as bottle')
+                    ->whereColumn('bottle.id', 'product_variants.pack_of_variant_id')
+                    ->whereNull('bottle.deleted_at')
+                    ->whereRaw('bottle.on_hand - bottle.reserved >= product_variants.units_per_pack')))));
 
         // With a search term and no chosen order, the best matches (name first, then brand or category) lead.
         if (($validated['q'] ?? null) && ! isset($validated['sort'])) {
@@ -93,6 +105,40 @@ class ProductController extends Controller
     }
 
     /** Products with paid sales in the last 90 days, most units first. Empty until something has sold. */
+    /**
+     * What a shopper can narrow by, with how many products each choice has: categories (children folded into their
+     * parent), brands, and the price range. Counts follow the search text, so the sidebar matches the results.
+     */
+    public function facets(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'category' => ['nullable', 'string', 'max:120']]);
+        $base = fn () => Product::query()->published()->when($validated['q'] ?? null, fn ($q, string $term) => $this->search($q, $term));
+
+        $perCategory = $base()->whereNotNull('category_id')->groupBy('category_id')->selectRaw('category_id, count(*) as n')->pluck('n', 'category_id');
+        $categories = Category::active()->orderBy('sort_order')->get(['id', 'parent_id', 'name', 'slug']);
+        $tree = $categories->whereNull('parent_id')->map(function (Category $parent) use ($categories, $perCategory) {
+            $children = $categories->where('parent_id', $parent->id)->map(fn (Category $c) => ['slug' => $c->slug, 'name' => $c->name, 'count' => (int) ($perCategory[$c->id] ?? 0)])
+                ->filter(fn (array $c) => $c['count'] > 0)->values();
+
+            return ['slug' => $parent->slug, 'name' => $parent->name, 'count' => (int) ($perCategory[$parent->id] ?? 0) + $children->sum('count'), 'children' => $children];
+        })->filter(fn (array $c) => $c['count'] > 0)->values();
+
+        // Brand counts follow the category being viewed (a parent includes its children); category counts do not.
+        $categoryIds = ($validated['category'] ?? null) ? Category::where('slug', $validated['category'])->orWhereHas('parent', fn ($p) => $p->where('slug', $validated['category']))->pluck('id') : null;
+        $perBrand = $base()->when($categoryIds, fn ($q) => $q->whereIn('category_id', $categoryIds))->whereNotNull('brand_id')->groupBy('brand_id')->selectRaw('brand_id, count(*) as n')->pluck('n', 'brand_id');
+        $brands = Brand::active()->orderBy('name')->get(['id', 'name', 'slug'])
+            ->map(fn (Brand $b) => ['slug' => $b->slug, 'name' => $b->name, 'count' => (int) ($perBrand[$b->id] ?? 0)])
+            ->filter(fn (array $b) => $b['count'] > 0)->sortByDesc('count')->values();
+
+        $prices = ProductVariant::query()->where('is_active', true)->whereNull('pack_of_variant_id')->whereHas('product', fn ($p) => $p->published())->selectRaw('min(price_kobo) as low, max(price_kobo) as high')->first();
+
+        return response()->json(['data' => [
+            'categories' => $tree,
+            'brands' => $brands,
+            'price' => ['min' => (int) floor(($prices->low ?? 0) / 100), 'max' => (int) ceil(($prices->high ?? 0) / 100)],
+        ]]);
+    }
+
     public function bestSellers(Request $request): AnonymousResourceCollection
     {
         $limit = min(24, max(1, (int) $request->integer('limit', 8)));
@@ -102,12 +148,12 @@ class ProductController extends Controller
             ->where('orders.status', OrderStatus::Paid->value)
             ->where('orders.paid_at', '>=', now()->subDays(90))
             ->groupBy('product_variants.product_id')
-            ->orderByRaw('sum(order_items.quantity) desc')
+            ->orderByRaw('sum(order_items.quantity * order_items.units_per_pack) desc')
             ->limit($limit)
             ->pluck('product_variants.product_id');
 
         $products = Product::query()->published()->withRating()
-            ->with(['brand:id,name,slug', 'category:id,name,slug', 'images' => fn ($q) => $q->limit(1), 'variants'])
+            ->with(['brand:id,name,slug', 'category:id,name,slug', 'images' => fn ($q) => $q->limit(1), 'variants.packOf'])
             ->whereIn('id', $sold)->get()
             ->sortBy(fn (Product $p) => $sold->search($p->id))->values();
 
@@ -117,7 +163,7 @@ class ProductController extends Controller
     public function show(string $slug): ProductResource
     {
         $product = Product::query()->published()->withRating()
-            ->with(['brand', 'category', 'images', 'variants'])
+            ->with(['brand', 'category', 'images', 'variants.packOf'])
             ->where('slug', $slug)
             ->firstOrFail();
 

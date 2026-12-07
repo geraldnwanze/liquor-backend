@@ -51,7 +51,7 @@ class CartService
         return DB::transaction(function () use ($cart, $variant, $quantity): CartItem {
             $item = $cart->items()->where('product_variant_id', $variant->id)->lockForUpdate()->first();
             $target = ($item?->quantity ?? 0) + $quantity;
-            $this->assertQuantityAllowed($variant, $target);
+            $this->assertQuantityAllowed($cart, $variant, $target);
 
             if ($item) {
                 $item->update(['quantity' => $target]);
@@ -72,7 +72,7 @@ class CartService
     {
         $variant = $item->variant()->with('product')->firstOrFail();
         $this->assertPurchasable($variant);
-        $this->assertQuantityAllowed($variant, $quantity);
+        $this->assertQuantityAllowed($item->cart, $variant, $quantity);
 
         $item->update(['quantity' => $quantity]);
         $this->touch($item->cart);
@@ -148,14 +148,19 @@ class CartService
         }
     }
 
-    private function assertQuantityAllowed(ProductVariant $variant, int $quantity): void
+    private function assertQuantityAllowed(Cart $cart, ProductVariant $variant, int $quantity): void
     {
         $cap = $this->settings->maxQuantityPerLine();
         if ($quantity > $cap) {
             throw new CommerceException('quantity_limit', "You can order at most {$cap} of one item.", 422, ['max' => $cap]);
         }
 
-        $available = $variant->available();
+        // Loose bottles and cases of the same drink share stock, so the cart's other lines count against this one.
+        $takenElsewhere = $cart->items()->with('variant')->where('product_variant_id', '!=', $variant->id)->get()
+            ->filter(fn (CartItem $other) => $other->variant?->stockVariantId() === $variant->stockVariantId())
+            ->sum(fn (CartItem $other) => $other->quantity * $other->variant->packSize());
+
+        $available = $variant->availableAfter($takenElsewhere);
         if ($quantity > $available) {
             throw new CommerceException(
                 'insufficient_stock',

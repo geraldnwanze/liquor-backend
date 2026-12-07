@@ -35,12 +35,12 @@ class AdminOrderResource extends JsonResource
                 'has_account' => $this->user_id !== null,
             ],
             'delivery' => [
-                'zone' => $this->delivery_zone_name, 'state' => $this->delivery_state, 'city' => $this->delivery_city,
+                'zone' => $this->delivery_zone_name, 'carrier' => $this->delivery_carrier?->label(), 'state' => $this->delivery_state, 'city' => $this->delivery_city,
                 'address' => $this->delivery_address, 'instructions' => $this->delivery_instructions,
             ],
             'age_confirmed_at' => $this->age_confirmed_at?->toIso8601String(),
             'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($i) => [
-                'sku' => $i->sku, 'product_name' => $i->product_name, 'variant_name' => $i->variant_name, 'quantity' => $i->quantity,
+                'sku' => $i->sku, 'product_name' => $i->product_name, 'variant_name' => $i->variant_name, 'quantity' => $i->quantity, 'units_per_pack' => $i->packSize(),
                 'unit_price' => Money::toArray($i->unit_price_kobo), 'line_total' => Money::toArray($i->line_total_kobo),
             ])->values()),
             'payments' => $this->whenLoaded('payments', fn () => $this->payments->map(fn ($p) => [

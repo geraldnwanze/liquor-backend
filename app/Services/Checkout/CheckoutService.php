@@ -102,9 +102,9 @@ class CheckoutService
         $locked = $this->stock->lock(array_keys($quantities));
 
         $this->assertLinesPayable($quantities, $locked);
-        $this->assertOrderLimit($quantities);
+        $this->assertOrderLimit($quantities, $locked);
 
-        $ageRestricted = $locked->contains(fn ($v) => $v->product->is_age_restricted);
+        $ageRestricted = $locked->only(array_keys($quantities))->contains(fn ($v) => $v->product->is_age_restricted);
         if ($ageRestricted) {
             $age = $this->ageVerifier->verify($user, $data->ageConfirmed);
             if (! $age->passed) {
@@ -128,7 +128,7 @@ class CheckoutService
         // that stopped working (expired, used up) must stop the order rather than quietly charge a different total.
         $applied = $data->discountCode === null ? null : $this->discounts->evaluate(
             $data->discountCode,
-            array_values($locked->map(fn ($v) => new DiscountLine($v->product_id, $v->product->category_id, $v->effectivePriceKobo() * $quantities[$v->id]))->all()),
+            array_values($locked->only(array_keys($quantities))->map(fn ($v) => new DiscountLine($v->product_id, $v->product->category_id, $v->effectivePriceKobo() * $quantities[$v->id]))->all()),
             $fee, $user, $data->email, lock: true,
         );
         $discount = $applied?->amountKobo ?? 0;
@@ -159,6 +159,7 @@ class CheckoutService
             'phone' => $data->phone,
             'delivery_zone_id' => $zone->id,
             'delivery_zone_name' => $zone->name,
+            'delivery_carrier' => $zone->carrier,
             'delivery_state' => $data->state,
             'delivery_city' => $data->city,
             'delivery_address' => $data->address,
@@ -172,6 +173,8 @@ class CheckoutService
             $unit = $variant->effectivePriceKobo();
             $order->items()->create([
                 'product_variant_id' => $id,
+                'stock_variant_id' => $variant->stockVariantId(),
+                'units_per_pack' => $variant->packSize(),
                 'sku' => $variant->sku,
                 'product_name' => $variant->product->name,
                 'variant_name' => $variant->name,
@@ -192,28 +195,31 @@ class CheckoutService
 
     /**
      * @param  array<string, int>  $quantities
-     * @param  Collection<int, ProductVariant>  $locked
+     * @param  Collection<string, ProductVariant>  $locked
      */
     private function assertLinesPayable(array $quantities, $locked): void
     {
         $cap = $this->settings->maxQuantityPerLine();
+        $demand = $this->stock->demand($locked, $quantities);
         $problems = [];
 
         foreach ($quantities as $id => $quantity) {
             $variant = $locked->get($id);
             $issues = [];
+            // What is left for this line after other lines drawing on the same bottles.
+            $left = $variant?->availableAfter($demand[$variant->stockVariantId()] - $quantity * $variant->packSize()) ?? 0;
             if (! $variant || ! $variant->isPurchasable()) {
                 $issues[] = 'unavailable';
             } elseif ($variant->available() === 0) {
                 $issues[] = 'out_of_stock';
-            } elseif ($quantity > $variant->available()) {
+            } elseif ($quantity > $left) {
                 $issues[] = 'insufficient_stock';
             }
             if ($variant && $quantity > $cap) {
                 $issues[] = 'over_line_limit';
             }
             if ($issues) {
-                $problems[] = ['variant_id' => $id, 'sku' => $variant?->sku, 'issues' => $issues, 'available' => $variant?->available()];
+                $problems[] = ['variant_id' => $id, 'sku' => $variant?->sku, 'issues' => $issues, 'available' => $variant ? $left : null];
             }
         }
 
@@ -222,12 +228,17 @@ class CheckoutService
         }
     }
 
-    /** @param array<string, int> $quantities */
-    private function assertOrderLimit(array $quantities): void
+    /**
+     * A case counts as the bottles in it.
+     *
+     * @param  array<string, int>  $quantities
+     * @param  Collection<string, ProductVariant>  $locked
+     */
+    private function assertOrderLimit(array $quantities, $locked): void
     {
         $max = $this->settings->maxUnitsPerOrder();
-        if (array_sum($quantities) > $max) {
-            throw new CommerceException('order_limit', "Orders are limited to {$max} items. Please reduce your cart.", 422, ['max_units' => $max]);
+        if (array_sum($this->stock->demand($locked, $quantities)) > $max) {
+            throw new CommerceException('order_limit', "Orders are limited to {$max} items, and a case counts as the bottles in it. Please reduce your cart.", 422, ['max_units' => $max]);
         }
     }
 

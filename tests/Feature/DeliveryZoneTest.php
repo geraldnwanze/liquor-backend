@@ -69,3 +69,26 @@ it('validates fees and estimate ranges', function () {
     $this->postJson('/api/v1/admin/delivery-zones', ['name' => 'Z', 'state' => 'Lagos', 'fee_kobo' => 1, 'estimated_days_min' => 5, 'estimated_days_max' => 2])
         ->assertUnprocessable()->assertJsonValidationErrors('estimated_days_max');
 });
+
+it('lets staff assign Fez or GUO to a zone, and leaves our own area without a carrier', function () {
+    $this->actingAs(zoneStaff('store-manager'), 'sanctum');
+
+    $this->postJson('/api/v1/admin/delivery-zones', ['name' => 'Awka', 'state' => 'Anambra', 'city' => 'Awka', 'fee_kobo' => 100_000])
+        ->assertCreated()->assertJsonPath('data.carrier', null);
+    $this->postJson('/api/v1/admin/delivery-zones', ['name' => 'Lagos', 'state' => 'Lagos', 'fee_kobo' => 150_000, 'carrier' => 'fez'])
+        ->assertCreated()->assertJsonPath('data.carrier', 'fez');
+    $this->postJson('/api/v1/admin/delivery-zones', ['name' => 'Abuja', 'state' => 'FCT', 'fee_kobo' => 250_000, 'carrier' => 'dhl'])
+        ->assertUnprocessable()->assertJsonValidationErrors('carrier');
+
+    $this->getJson('/api/v1/delivery/zones')->assertJsonPath('data.0.carrier', null)->assertJsonPath('data.1.carrier', 'Fez Delivery');
+});
+
+it('keeps the carrier an order was placed with, even if the zone changes later', function () {
+    $zone = ikejaZone(['carrier' => 'guo']);
+    $token = addToCart(sellableVariant(), 1);
+
+    $res = checkout($token)->assertCreated()->assertJsonPath('data.delivery.carrier', 'GUO');
+    $zone->update(['carrier' => 'fez']);
+
+    guest($token)->getJson('/api/v1/orders/'.$res->json('data.reference'))->assertOk()->assertJsonPath('data.delivery.carrier', 'GUO');
+});

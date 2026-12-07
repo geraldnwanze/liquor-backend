@@ -121,3 +121,59 @@ it('serves the category list from a persistent cache store', function () {
     // Second call is a cache hit: this is where an Eloquent collection used to fail to unserialize.
     $this->getJson('/api/v1/categories')->assertOk()->assertJsonPath('data.0.children.0.slug', 'rum');
 });
+
+it('offers a quick-add variant only for a single in-stock variant', function () {
+    $single = productWithVariant(['slug' => 'single'], ['on_hand' => 5, 'reserved' => 0]);
+    $gone = productWithVariant(['slug' => 'gone-single'], ['on_hand' => 2, 'reserved' => 2]);
+    $many = productWithVariant(['slug' => 'many'], ['on_hand' => 5, 'reserved' => 0]);
+    ProductVariant::factory()->for($many)->create(['on_hand' => 5, 'reserved' => 0]);
+
+    $rows = collect($this->getJson('/api/v1/products')->assertOk()->json('data'))->keyBy('slug');
+
+    expect($rows['single']['quick_add_variant_id'])->toBe($single->variants()->first()->id)
+        ->and($rows['gone-single']['quick_add_variant_id'])->toBeNull()
+        ->and($rows['many']['quick_add_variant_id'])->toBeNull();
+});
+
+it('filters by several brands and by sale', function () {
+    $a = Brand::factory()->create(['slug' => 'alpha']);
+    $b = Brand::factory()->create(['slug' => 'beta']);
+    $c = Brand::factory()->create(['slug' => 'gamma']);
+    productWithVariant(['slug' => 'p-a', 'brand_id' => $a->id], ['sale_price_kobo' => 1_000_000]);
+    productWithVariant(['slug' => 'p-b', 'brand_id' => $b->id]);
+    productWithVariant(['slug' => 'p-c', 'brand_id' => $c->id]);
+
+    $slugs = fn (string $query) => collect($this->getJson('/api/v1/products?'.$query)->assertOk()->json('data'))->pluck('slug')->sort()->values()->all();
+
+    expect($slugs('brand=alpha,beta'))->toBe(['p-a', 'p-b'])
+        ->and($slugs('on_sale=1'))->toBe(['p-a'])
+        ->and($slugs('on_sale=1&brand=beta'))->toBe([]);
+});
+
+it('reports category, brand and price facets for published products only', function () {
+    $wine = Category::factory()->create(['name' => 'Wine', 'slug' => 'wine', 'parent_id' => null]);
+    $red = Category::factory()->create(['name' => 'Red', 'slug' => 'red', 'parent_id' => $wine->id]);
+    $brand = Brand::factory()->create(['name' => 'Alpha', 'slug' => 'alpha']);
+    productWithVariant(['slug' => 'one', 'category_id' => $red->id, 'brand_id' => $brand->id], ['price_kobo' => 1_000_000]);
+    productWithVariant(['slug' => 'two', 'category_id' => $wine->id, 'brand_id' => $brand->id], ['price_kobo' => 5_000_000]);
+    productWithVariant(['slug' => 'draft', 'category_id' => $red->id, 'brand_id' => $brand->id, 'status' => 'draft'], ['price_kobo' => 99_000_000]);
+
+    $data = $this->getJson('/api/v1/products/facets')->assertOk()->json('data');
+
+    expect($data['categories'][0])->toMatchArray(['slug' => 'wine', 'count' => 2])
+        ->and($data['categories'][0]['children'][0])->toMatchArray(['slug' => 'red', 'count' => 1])
+        ->and($data['brands'][0])->toMatchArray(['slug' => 'alpha', 'count' => 2])
+        ->and($data['price'])->toBe(['min' => 10000, 'max' => 50000]);
+});
+
+it('counts brand facets inside the category being viewed', function () {
+    $wine = Category::factory()->create(['slug' => 'wine', 'parent_id' => null]);
+    $rum = Category::factory()->create(['slug' => 'rum', 'parent_id' => null]);
+    $brand = Brand::factory()->create(['slug' => 'alpha']);
+    productWithVariant(['slug' => 'w1', 'category_id' => $wine->id, 'brand_id' => $brand->id]);
+    productWithVariant(['slug' => 'r1', 'category_id' => $rum->id, 'brand_id' => $brand->id]);
+    productWithVariant(['slug' => 'r2', 'category_id' => $rum->id, 'brand_id' => $brand->id]);
+
+    $this->getJson('/api/v1/products/facets?category=rum')->assertJsonPath('data.brands.0.count', 2);
+    $this->getJson('/api/v1/products/facets')->assertJsonPath('data.brands.0.count', 3);
+});

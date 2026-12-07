@@ -31,7 +31,7 @@ class ProductController extends Controller
         ]);
 
         $products = Product::query()
-            ->with(['brand:id,name,slug', 'category:id,name,slug', 'variants'])
+            ->with(['brand:id,name,slug', 'category:id,name,slug', 'variants.packOf'])
             ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('status', $v))
             ->when($filters['category_id'] ?? null, fn ($q, $v) => $q->where('category_id', $v))
             ->when($filters['brand_id'] ?? null, fn ($q, $v) => $q->where('brand_id', $v))
@@ -49,7 +49,7 @@ class ProductController extends Controller
 
     public function show(Product $product): AdminProductResource
     {
-        return new AdminProductResource($product->load(['brand', 'category', 'variants', 'images']));
+        return new AdminProductResource($product->load(['brand', 'category', 'variants.packOf', 'images']));
     }
 
     public function store(ProductRequest $request): JsonResponse
@@ -84,7 +84,7 @@ class ProductController extends Controller
         $changed = array_keys($product->getChanges());
         $this->audit->record('product.updated', $product, ['changed' => $changed]);
 
-        return new AdminProductResource($product->load(['brand', 'category', 'variants', 'images']));
+        return new AdminProductResource($product->load(['brand', 'category', 'variants.packOf', 'images']));
     }
 
     public function archive(Product $product): AdminProductResource
@@ -122,13 +122,17 @@ class ProductController extends Controller
             $copy->is_featured = false;
             $copy->save();
 
-            foreach ($product->variants as $variant) {
+            // Bottles first, so each copied case can point at the copy of its bottle.
+            $copiedIds = [];
+            foreach ($product->variants->sortBy(fn (ProductVariant $v) => $v->isPack()) as $variant) {
                 $new = $variant->replicate(['on_hand', 'reserved']);
                 $new->product_id = $copy->id;
+                $new->pack_of_variant_id = $variant->isPack() ? ($copiedIds[$variant->pack_of_variant_id] ?? null) : null;
                 $new->sku = $this->uniqueSku($variant->sku.'-COPY');
                 $new->on_hand = 0;
                 $new->reserved = 0;
                 $new->save();
+                $copiedIds[$variant->id] = $new->id;
             }
             foreach ($product->images as $image) {
                 $this->images->copy($image, $copy);
@@ -139,7 +143,7 @@ class ProductController extends Controller
 
         $this->audit->record('product.duplicated', $copy, ['source_id' => $product->id]);
 
-        return (new AdminProductResource($copy->load(['variants', 'images'])))->response()->setStatusCode(201);
+        return (new AdminProductResource($copy->load(['variants.packOf', 'images'])))->response()->setStatusCode(201);
     }
 
     private function uniqueSku(string $base): string

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\DeliveryCarrier;
 use Database\Factories\DeliveryZoneFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'state', 'city', 'fee_kobo', 'free_threshold_kobo', 'estimated_days_min', 'estimated_days_max', 'notes', 'is_active', 'sort_order'])]
+#[Fillable(['name', 'state', 'city', 'fee_kobo', 'carrier', 'free_threshold_kobo', 'estimated_days_min', 'estimated_days_max', 'notes', 'is_active', 'sort_order'])]
 class DeliveryZone extends Model
 {
     /** @use HasFactory<DeliveryZoneFactory> */
@@ -19,7 +20,7 @@ class DeliveryZone extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return ['is_active' => 'boolean', 'carrier' => DeliveryCarrier::class];
     }
 
     /** @param Builder<DeliveryZone> $query */
