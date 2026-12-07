@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Models\NewsletterCampaign;
 use App\Models\NewsletterDelivery;
+use App\Notifications\Concerns\RetriesWithDelay;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -14,7 +15,7 @@ use Throwable;
 /** One newsletter email. Every copy carries a working unsubscribe link, and the one-click header mail apps look for. */
 class NewsletterCampaignNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use Queueable, RetriesWithDelay;
 
     public function __construct(public NewsletterCampaign $campaign, public string $unsubscribeUrl, public bool $isTest = false, public ?string $deliveryId = null) {}
 

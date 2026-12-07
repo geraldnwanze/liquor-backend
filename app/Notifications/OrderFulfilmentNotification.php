@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Enums\OrderFulfilment;
 use App\Models\Order;
+use App\Notifications\Concerns\RetriesWithDelay;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -12,7 +13,7 @@ use Illuminate\Notifications\Notification;
 /** Delivery updates by email. Carrier name and tracking reference only: never the carrier's phone or staff notes. */
 class OrderFulfilmentNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use Queueable, RetriesWithDelay;
 
     public function __construct(public Order $order, public OrderFulfilment $to) {}
 

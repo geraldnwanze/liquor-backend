@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\Order;
+use App\Notifications\Concerns\RetriesWithDelay;
 use App\Support\Money;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -12,7 +13,7 @@ use Illuminate\Notifications\Notification;
 /** Order confirmation. Contains the order reference and totals only: never payment or card details. */
 class OrderPaidNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use Queueable, RetriesWithDelay;
 
     public function __construct(public Order $order) {}
 

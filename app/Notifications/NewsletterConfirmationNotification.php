@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\NewsletterSubscriber;
+use App\Notifications\Concerns\RetriesWithDelay;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -11,7 +12,7 @@ use Illuminate\Notifications\Notification;
 /** Asks the address owner to confirm. Nothing is sent to them until they do. */
 class NewsletterConfirmationNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use Queueable, RetriesWithDelay;
 
     public function __construct(public NewsletterSubscriber $subscriber) {}
 
