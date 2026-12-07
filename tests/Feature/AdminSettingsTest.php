@@ -70,6 +70,14 @@ describe('saving settings', function () {
         guest()->postJson('/api/v1/cart/items', ['variant_id' => $variant->id, 'quantity' => 2])->assertCreated();
     });
 
+    it('offers the shop a phone number and a WhatsApp number once staff set them', function () {
+        guest()->getJson('/api/v1/settings/public')->assertJsonPath('data.business.phone', null)->assertJsonPath('data.business.whatsapp', null);
+
+        asStaff(orderStaff('store-manager'))->putJson('/api/v1/admin/settings', settingsPayload(['phone' => '0700 000 0000', 'whatsapp' => '0803 123 4567']))->assertOk();
+
+        guest()->getJson('/api/v1/settings/public')->assertJsonPath('data.business.phone', '0700 000 0000')->assertJsonPath('data.business.whatsapp', '+2348031234567');
+    });
+
     it('strips markup from the business details', function () {
         $res = asStaff(orderStaff('store-manager'))->putJson('/api/v1/admin/settings', settingsPayload(['name' => '<b>Demo</b> Cellars<script>x</script>', 'receipt_footer' => '<i>Thanks</i>']))->assertOk();
 
@@ -85,6 +93,7 @@ describe('saving settings', function () {
         'zero items per line' => [[], ['max_quantity_per_line' => 0], 'commerce.max_quantity_per_line'],
         'an order limit below the line limit' => [[], ['max_quantity_per_line' => 12, 'max_units_per_order' => 6], 'commerce.max_units_per_order'],
         'text where a number belongs' => [[], ['max_units_per_order' => 'lots'], 'commerce.max_units_per_order'],
+        'a WhatsApp number that is not a mobile' => [['whatsapp' => '01 234 5678'], [], 'business.whatsapp'],
         'a bad email' => [['email' => 'not-an-email'], [], 'business.email'],
         'a name that is too long' => [['name' => str_repeat('x', 121)], [], 'business.name'],
     ]);
