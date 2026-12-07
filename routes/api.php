@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AccountDeletionController;
 use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BulkEnquiryController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CheckoutController;
@@ -45,6 +46,8 @@ Route::prefix('v1')->group(function () {
     Route::post('newsletter', [NewsletterController::class, 'subscribe'])->middleware('throttle:newsletter');
     Route::post('newsletter/confirm', [NewsletterController::class, 'confirm'])->middleware('throttle:newsletter');
     Route::post('newsletter/unsubscribe', [NewsletterController::class, 'unsubscribe'])->middleware('throttle:newsletter');
+
+    Route::post('bulk-enquiries', [BulkEnquiryController::class, 'store'])->middleware('throttle:enquiries');
 
     Route::get('pages', [PageController::class, 'index']);
     Route::get('pages/{slug}', [PageController::class, 'show']);
@@ -188,6 +191,12 @@ Route::prefix('v1')->group(function () {
                 Route::put('settings', [Admin\SettingsController::class, 'update']);
                 Route::post('settings/logo', [Admin\SettingsController::class, 'uploadLogo']);
                 Route::delete('settings/logo', [Admin\SettingsController::class, 'removeLogo']);
+            });
+
+            // Whoever handles orders or customers can answer a request for a quote.
+            Route::middleware('permission:orders.manage,customers.manage')->group(function () {
+                Route::get('enquiries', [Admin\BulkEnquiryController::class, 'index']);
+                Route::patch('enquiries/{enquiry}', [Admin\BulkEnquiryController::class, 'update'])->whereUuid('enquiry');
             });
 
             Route::middleware('permission:customers.manage')->group(function () {
